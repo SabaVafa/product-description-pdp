@@ -3362,13 +3362,16 @@ body.is-scrolled #quickbar {
   /* 6 · Sticky purchase bar → chevron handle centred on top (opens the price sheet),
      then a single NON-wrapping row: title+price on the left (title truncates with
      ellipsis), CTA on the right. Chevron is absolute so it never forces a wrap. */
-  #pdpStickyBar .pdp-stickybar__inner { position: relative; flex-wrap: nowrap; align-items: center; gap: 0.6rem; padding-top: 3rem; padding-bottom: 0.95rem; }   /* clear the chevron handle (top:0, ~2.3rem tall) so the content row below has a real gap and both are easy to tap */
-  /* chevron handle: a generous, centred tap target that isn't glued to the top edge */
+  #pdpStickyBar .pdp-stickybar__inner { position: relative; flex-wrap: nowrap; align-items: center; gap: 0.6rem; padding-top: 2rem; padding-bottom: 0.95rem; }   /* a 2rem handle band over the row (was 3rem: 26 px of air under a 6 px chevron) */
+  /* chevron handle (DS NAV-12): centred in the band – as much air over it as under it (~13 px); the
+     DS icon-button colours: graphite-600, teal on hover / focus. The tap area is the band itself
+     (4.5rem × 2rem), so it never reaches into the CTA below it on narrow phones. */
   .pdp-stickybar__details { position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-    flex: none; width: auto; min-height: 0; height: auto; margin: 0; padding: 0.45rem 2rem 0.35rem; border: 0; background: none; }
+    flex: none; display: grid; place-items: center; width: 4.5rem; height: 2rem; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--radius); background: none; color: var(--color-graphite-600); }
   .pdp-stickybar__details > span { display: none; }
-  .pdp-stickybar__details svg { width: 1.5rem; height: 1.5rem; color: var(--color-graphite-400); }
-  .pdp-stickybar__details:hover { border: 0; color: var(--color-graphite-600); }
+  .pdp-stickybar__details svg { width: 1.5rem; height: 1.5rem; }
+  .pdp-stickybar__details:hover { border: 0; color: var(--color-teal); }
+  .pdp-stickybar__details:focus-visible { color: var(--color-teal); outline: 2px solid var(--color-teal); outline-offset: -2px; }
   /* the kit's phone Kaufleiste (v2.0): image · „ab“ / „konfiguriert“ above the price · text-only
      button. The price column is max-content and never shortened (it was squeezed out below
      ~410 px, behind the name line); no name on phones; the button takes the rest and breaks
