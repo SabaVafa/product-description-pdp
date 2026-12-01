@@ -163,11 +163,14 @@ var MZSwipe = (function () {
     '31107': 'assets/briefkasten/siebert-farbe-basaltgrau-ral7012.jpg',
     '31108': 'assets/briefkasten/siebert-farbe-wunschfarbe.jpg'
   };
+  /* Once the buyer is configuring, the hero shows the finish's render with BLANK plates (no sample
+     engraving) and syncPlates() sets their own text on it – a plate without a name ships blank. */
+  function heroSrc(article) { var s = MAINIMG[article]; return s && state.engaged ? s.replace(/\.jpg$/, '-blank.jpg') : s; }
   /* Swap the hero to the finish's render with a short cross-fade (sets src while
      dimmed so the old frame never flips visibly). Keeps the engrave overlay. */
   function setMainImage(article, finish) {
     var img = document.getElementById('pdpMainImg');
-    var src = MAINIMG[article];
+    var src = heroSrc(article);
     if (!img || !src) return false;
     img.style.opacity = '0.35';
     window.setTimeout(function () {
@@ -278,6 +281,8 @@ var MZSwipe = (function () {
     anschluss: null, conn: null,
     gravurOn: false, gravurText: '', font: 'Schriftart 7',   /* gravurText = Namensschild; Schriftart 7 = "Schrift wie Produktbild" (live default) */
     gravurStreet: '', gravurNr: '', gravurNote: '',
+    engaged: false,   /* first touch of the configurator – from then on the hero shows the plates as they will ship */
+    gravurAsked: false, gravurSkip: false,   /* the cart check: asked once per visit; skip = "ohne Gravur" confirmed */
     innenSel: {},   /* legacy (doorbell) – unused for the Siebert, kept so shared helpers stay valid */
     strom: 'Standard', stromDelta: 0, stromQty: 1,
     mount: null,   /* Befestigung – { name, price, label } or null (= wall mount, included) */
@@ -404,19 +409,23 @@ var MZSwipe = (function () {
 
     /* collapsed step headers summarise what is picked in each step */
     var gravParts = [state.gravurText, state.gravurStreet, state.gravurNr].filter(Boolean);
-    setTxt('bPickGravur', gravParts.length ? '„' + gravParts.join(' · ') + '" · ' + state.font + ' · kostenfrei' : 'Ohne Gravurtext');
+    /* step 1's line: what is engraved – or, once the buyer has moved on without a name, that the plate
+       ships blank, with the way back (the whole head opens the step) */
+    var pickG = $('bPickGravur');
+    if (pickG) {
+      if (gravParts.length && state.gravurText) pickG.textContent = '„' + gravParts.join(' · ') + '" · ' + state.font + ' · kostenfrei';
+      else if (gravurLeftEmpty()) pickG.innerHTML = 'Schild bleibt leer · <span class="stepr__pick-cta">Name eingeben</span>';
+      else pickG.textContent = gravParts.length ? '„' + gravParts.join(' · ') + '" · ' + state.font : 'Ohne Gravurtext';
+    }
     setTxt('bPickLock', groupPick('lock', 'Ohne Smart-Schloss'));
     setTxt('bPickSensor', groupPick('sensor', 'Ohne Sensor'));
     setTxt('bPickMount', state.mount ? state.mount.label + ' · +' + euro(state.mount.price) : 'Wandmontage · inklusive');
     setTxt('bPickExtras', groupPick('zubehoer', 'Kein Zubehör'));
     setTxt('bPickDeko', groupPick('deko', 'Ohne Dekoration'));
 
-    var eng = $('bEngrave');
-    if (eng) {
-      eng.textContent = (state.gravurOn && state.gravurText) ? state.gravurText : '';
-      eng.style.fontFamily = FONTS[state.font] || '';
-      eng.style.setProperty('--engrave-ink', LIGHT_FINISHES[state.finish] ? 'rgba(20,22,25,0.7)' : 'rgba(255,255,255,0.92)');
-    }
+    syncPlates();
+    syncGravHint();
+    syncGravAlert();
     // inline per-product qty displays
     setTxt('bMainQtyVal', state.mainQty);
     var mainMinus = document.querySelector('.cfgb-buyrow__qty button[data-qd="-1"][data-target="main"]');
@@ -435,6 +444,7 @@ var MZSwipe = (function () {
       var active = it.classList.contains('is-active');
       var done = i < reached && !active;
       if (STEPS[i].key === 'anschluss') done = !!state.anschluss && !active;
+      if (STEPS[i].key === 'gravur') { done = done && !!state.gravurText; it.classList.toggle('is-empty', gravurLeftEmpty()); }   /* no tick for a blank plate */
       it.classList.toggle('is-done', done);
       var head = it.querySelector('.stepr__head');
       if (head) head.setAttribute('aria-expanded', active ? 'true' : 'false');   /* keep header state in sync */
@@ -494,7 +504,7 @@ var MZSwipe = (function () {
   function row(name, sub, qtyHtml, price, cls) {
     return '<div class="sum-row ' + (cls || '') + '" role="listitem">'
       + '<span class="sum-row__name">' + (qtyHtml || '') + '<span class="sum-row__txt">' + name + (sub ? '<span class="sum-sub">' + sub + '</span>' : '') + '</span></span>'
-      + '<span class="sum-row__price' + (price === 'inklusive' ? ' is-incl' : '') + '">' + price + '</span>'
+      + '<span class="sum-row__price' + (price === 'inklusive' ? ' is-incl' : price === 'ohne' ? ' is-none' : '') + '">' + price + '</span>'
       + '</div>';
   }
   function renderSummary() {
@@ -502,11 +512,12 @@ var MZSwipe = (function () {
     var h = '';
     h += row('<b>Metzler Briefkasten Siebert</b>', esc(finishText()), state.mainQty > 1 ? roQty(state.mainQty) : null, euro(state.mainQty * (BASE + state.finishDelta)));
     var gravParts = [state.gravurText, state.gravurStreet, state.gravurNr].filter(Boolean);
-    if (gravParts.length) h += row('Gravur', '„' + esc(gravParts.join(' · ')) + '“ · ' + esc(state.font), roQty(1), 'inklusive');
+    if (gravParts.length) h += row('Gravur', '„' + esc(gravParts.join(' · ')) + '“ · ' + esc(state.font) + (state.gravurText ? '' : ' · Namensschild leer'), roQty(1), 'inklusive');
+    else h += row('Gravur', 'Namensschild bleibt leer · <a href="#" class="sum-link" data-go-gravur>Name eingeben</a>', null, 'ohne', 'sum-row--note');   /* said, not implied: no name, blank plate (a note, not a position) */
     if (state.mount) h += row(esc(state.mount.label), null, roQty(1), euro(state.mount.price));
     for (var k in state.extras) { var x = state.extras[k]; h += row(esc(x.label || k), null, roQty(x.qty), euro(x.price * x.qty)); }
     document.querySelectorAll('.cfgb-summary').forEach(function (x) { x.innerHTML = h; });
-    var n = el.querySelectorAll('.sum-row').length;
+    var n = el.querySelectorAll('.sum-row:not(.sum-row--note)').length;
     setTxt('bSheetTotal', euro(total()));
     setTxt('bAccTotal', euro(total()));
     var thumb = MAINIMG[state.article] || MAINIMG['31101'];   /* the buy bar's and the window's thumbnail: the Siebert in the chosen colour */
@@ -1749,6 +1760,139 @@ var MZSwipe = (function () {
     if (gt) gt.style.fontFamily = FONTS[state.font] || ''; refresh();
   });
 
+  /* ── Gravur nudge – the name plate ships blank without a name. Four quiet cues, none blocks:
+     the summary row, the hero (blank plates + the buyer's own text), step 1's line, and one line
+     over the sticky cart bar. All of them go away the moment a name is typed. Fifth, at the cart:
+     the first "In den Warenkorb" with empty plates asks once, at step 1 (see askGravur). ── */
+  function gravurLeftEmpty() { return !state.gravurText && reached > 0 && !(items[0] && items[0].classList.contains('is-active')); }
+  function engage() {
+    if (state.engaged) return;
+    state.engaged = true;
+    if (state.article) setMainImage(state.article, state.finish);
+    refresh();
+  }
+  var cfgRoot = document.querySelector('.cfgb');
+  if (cfgRoot) { cfgRoot.addEventListener('focusin', engage); cfgRoot.addEventListener('pointerdown', engage); }
+  var swRoot = $('pdpSwatches'); if (swRoot) swRoot.addEventListener('click', engage, true);   /* capture: engaged before the swatch swaps the hero */
+  /* back to step 1 with the cursor in the name field – from the summary, the sticky line and the sheet */
+  function goToGravur() {
+    if (typeof closeSheet === 'function') closeSheet();
+    openStep(0);
+    window.setTimeout(function () { var f = $('bGravName'); if (f) f.focus({ preventScroll: true }); }, ACC_MS + 120);
+  }
+  document.addEventListener('click', function (e) { var a = e.target.closest('[data-go-gravur]'); if (!a) return; e.preventDefault(); goToGravur(); });
+
+  /* The cart check – the first "In den Warenkorb" (buy box, sticky bar or sheet) with an empty name
+     plate doesn't add yet: step 1 opens under the step-dock and the kit's Achtung alert asks there,
+     in the info note's place. It answers itself – type a name and it turns into the go-ahead (Erfolg),
+     with the cart one click away; or "Ohne Gravur in den Warenkorb" adds as is. Asked once per visit:
+     a second press is the answer, so nobody is held at the cart. Focus goes to the alert (read out,
+     no phone keyboard over it); it closes with step 1 or on the add. */
+  var gravAlert = $('bGravAlert'), gravAlertKey = '';
+  var GRAV_ALERT = {
+    none: ['Ihre Schilder bleiben leer', 'Ohne Gravurtext liefern wir sie blank. Die Gravur ist kostenfrei\u00a0– tragen Sie Ihren Namen unten ein.', 'Ohne Gravur in den Warenkorb'],
+    part: ['Ihr Namensschild bleibt leer', 'Straße und Hausnummer werden graviert, das Namensschild liefern wir blank. Die Gravur ist kostenfrei.', 'Ohne Namen in den Warenkorb'],
+    ok:   ['Ihre Gravur ist eingetragen', 'Wir gravieren sie kostenfrei per Laser in Edelstahl.', 'Jetzt in den Warenkorb']
+  };
+  function gravNote() { return gravAlert ? gravAlert.parentNode.querySelector('.cfg-note') : null; }
+  function askGravur() {
+    if (state.gravurText || state.gravurSkip || !gravAlert) return false;
+    if (state.gravurAsked) { state.gravurSkip = true; return false; }   /* asked once – the second press is the answer */
+    state.gravurAsked = true;
+    engage();   /* the hero shows the plates as they would ship – blank – while we ask */
+    gravAlert.hidden = false; gravAlertKey = '';
+    var note = gravNote(); if (note) note.hidden = true;
+    openStep(0);   /* opens step 1 (or keeps it) and brings its header under the step-dock */
+    syncGravAlert();
+    if (gravAlert.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      gravAlert.animate([{ opacity: 0, transform: 'translateY(0.5rem)' }, { opacity: 1, transform: 'none' }],
+        { duration: ACC_MS, delay: ACC_MS * 0.5, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' });   /* lands just after the step */
+    window.setTimeout(function () { if (!gravAlert.hidden) gravAlert.focus({ preventScroll: true }); }, ACC_MS + 120);
+    syncGravHint();
+    return true;
+  }
+  function syncGravAlert() {
+    if (!gravAlert || gravAlert.hidden) return;
+    if (!(items[0] && items[0].classList.contains('is-active'))) { hideGravAlert(); return; }
+    var key = state.gravurText ? 'ok' : (state.gravurStreet || state.gravurNr) ? 'part' : 'none';
+    if (key === gravAlertKey) return;   /* one change per state, not per keystroke (it is a live region) */
+    if (gravAlertKey) gravAlert.style.minHeight = gravAlert.offsetHeight + 'px';   /* a shorter message never pulls the fields up while typing */
+    gravAlertKey = key;
+    gravAlert.classList.toggle('alert-warning', key !== 'ok'); gravAlert.classList.toggle('alert-success', key === 'ok');
+    setTxt('bGravAlertT', GRAV_ALERT[key][0]); setTxt('bGravAlertX', GRAV_ALERT[key][1]); setTxt('bGravAlertGo', GRAV_ALERT[key][2]);
+  }
+  function hideGravAlert() {
+    if (!gravAlert || gravAlert.hidden) return;
+    gravAlert.hidden = true; gravAlert.style.minHeight = ''; gravAlertKey = '';
+    var note = gravNote(); if (note) note.hidden = false;
+  }
+  var gravAlertGo = $('bGravAlertGo');
+  if (gravAlertGo) gravAlertGo.addEventListener('click', function () {
+    if (!state.gravurText) state.gravurSkip = true;
+    var head = items[0] && items[0].querySelector('.stepr__head');
+    addToCart();
+    if (head) head.focus({ preventScroll: true });   /* the button is gone with the alert – focus stays in step 1 */
+  });
+
+  /* the plates on the hero: geometry in the 900 px render (cap top / baseline / edges measured on the
+     sample engraving); the Wunschfarbe render holds the same box at 0.452 inside the RAL ring. Text
+     gets the render's cap height in the chosen font, sits on its baseline and shrinks to fit the plate. */
+  var PLATE_BOX = { std: { ox: 95, oy: 100, k: 1 }, wf: { ox: 290, oy: 292.5, k: 0.452 } };
+  var PLATE_TXT = {
+    name:   { right: 791, from: 500, base: 269, cap: 20 },
+    street: { left: 123, to: 525, base: 713, cap: 22.5 },
+    nr:     { left: 579, to: 792, base: 777, cap: 82 }
+  };
+  var PLATE_BAR = { x: 541, w: 4, top: 688, bottom: 783 };
+  var capCache = {};
+  function capMetrics(font) {
+    if (capCache[font]) return capCache[font];
+    var c = document.createElement('canvas').getContext('2d'); c.font = '100px ' + font;
+    var m = c.measureText('H');
+    var r = { cap: (m.actualBoundingBoxAscent || 72) / 100, asc: (m.fontBoundingBoxAscent || 92) / 100, desc: (m.fontBoundingBoxDescent || 22) / 100 };
+    if (!document.fonts || !document.fonts.check || document.fonts.check('100px ' + font)) capCache[font] = r;   /* cache once the face is loaded */
+    return r;
+  }
+  function syncPlates() {
+    var box = $('bPlates'), img = $('pdpMainImg');
+    if (!box || !img) return;
+    var src = img.getAttribute('src') || '', on = /-blank\.jpg$/.test(src) && img.naturalWidth > 0;
+    box.hidden = !on;
+    if (!on) return;
+    var P = /wunschfarbe/.test(src) ? PLATE_BOX.wf : PLATE_BOX.std;
+    var host = box.offsetParent || img.parentElement, ir = img.getBoundingClientRect(), hr = host.getBoundingClientRect();
+    box.style.left = (ir.left - hr.left) + 'px'; box.style.top = (ir.top - hr.top) + 'px';
+    box.style.width = ir.width + 'px'; box.style.height = ir.height + 'px';
+    var u = ir.width / 900;
+    var X = function (x) { return (P.ox + (x - 95) * P.k) * u; }, Y = function (y) { return (P.oy + (y - 100) * P.k) * u; }, S = function (v) { return v * P.k * u; };
+    var font = FONTS[state.font] || 'Arial,sans-serif', m = capMetrics(font);
+    var vals = { name: state.gravurText, street: state.gravurStreet, nr: state.gravurNr };
+    Object.keys(PLATE_TXT).forEach(function (k) {
+      var el = box.querySelector('[data-k="' + k + '"]'), g = PLATE_TXT[k];
+      var ghost = k === 'name' && !vals.name, text = vals[k] || (ghost ? 'Ihr Name' : '');
+      el.hidden = !text; el.classList.toggle('is-ghost', ghost);
+      if (!text) return;
+      el.textContent = text; el.style.fontFamily = font;
+      var fs = S(g.cap) / m.cap; el.style.fontSize = fs + 'px';
+      var room = k === 'name' ? X(g.right) - X(g.from) : X(g.to) - X(g.left), w = el.scrollWidth;
+      if (w > room) { fs *= room / w; el.style.fontSize = fs + 'px'; }
+      el.style.top = (Y(g.base) - ((fs - (m.asc + m.desc) * fs) / 2 + m.asc * fs)) + 'px';   /* line-height 1: line top to baseline */
+      if (k === 'name') { el.style.left = 'auto'; el.style.right = (ir.width - X(g.right)) + 'px'; }
+      else { el.style.right = 'auto'; el.style.left = X(g.left) + 'px'; }
+    });
+    var bar = box.querySelector('.pdp-plates__bar');
+    bar.hidden = !vals.nr;
+    if (vals.nr) { bar.style.left = X(PLATE_BAR.x) + 'px'; bar.style.width = Math.max(1, S(PLATE_BAR.w)) + 'px'; bar.style.top = Y(PLATE_BAR.top) + 'px'; bar.style.height = S(PLATE_BAR.bottom - PLATE_BAR.top) + 'px'; }
+  }
+  (function () {
+    var img = $('pdpMainImg'); if (!img) return;
+    img.addEventListener('load', syncPlates);
+    if (window.MutationObserver) new MutationObserver(syncPlates).observe(img, { attributes: true, attributeFilter: ['src'] });
+    if (window.ResizeObserver) new ResizeObserver(syncPlates).observe(img);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { capCache = {}; syncPlates(); });
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', function () { capCache = {}; syncPlates(); });
+  })();
+
   /* ── 4 · Befestigung – max. one alternative to the included wall mount; tap again to undo ── */
   var mount = $('bMount');
   if (mount) mount.addEventListener('click', function (e) {
@@ -1831,7 +1975,25 @@ var MZSwipe = (function () {
       flagStepError(iv);
       return;
     }
+    if (askGravur()) return;   /* empty name plate: ask once, at step 1 */
+    hideGravAlert();
     var badge = document.querySelector('.header .badge'); if (badge) badge.textContent = (parseInt(badge.textContent, 10) || 0) + 1;
+    cartToast();
+  }
+  /* the kit toast (Alerts · Toast, Erfolg) – top right, newest on top, gone after 5 s */
+  function cartToast() {
+    var stack = $('pdpToasts'); if (!stack) return;
+    var t = document.createElement('div');
+    t.className = 'alert alert-success'; t.setAttribute('role', 'status');
+    t.innerHTML = '<span class="alert__icon" aria-hidden="true"><svg aria-hidden="true" data-icon="STA-02-haekchen-kreis" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.8" /><path d="M8.5 12.2l2.4 2.4 4.6-4.8" /></svg></span>'
+      + '<div class="alert__body"><p class="alert__title">Erfolgreich</p><p class="alert__text">Der Artikel wurde in den Warenkorb gelegt.</p></div>'
+      + '<button class="alert__close" type="button" aria-label="Schließen"><svg aria-hidden="true" data-icon="NAV-03-schliessen" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" /></svg></button>';
+    stack.insertBefore(t, stack.firstChild);
+    if (t.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+      t.animate([{ opacity: 0, transform: 'translateY(-0.5rem)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    var gone = function () { if (t.parentNode) t.parentNode.removeChild(t); };
+    t.querySelector('.alert__close').addEventListener('click', gone);
+    window.setTimeout(gone, 5000);
   }
   var cart = $('bCart'); if (cart) cart.addEventListener('click', addToCart);
   var stickyCta = $('pdpStickyCta'); if (stickyCta) { var sl = $('pdpStickyLabel'); if (sl) sl.textContent = 'In den Warenkorb'; stickyCta.addEventListener('click', addToCart); }
@@ -1877,12 +2039,31 @@ var MZSwipe = (function () {
       bar.classList.toggle('is-visible', show);
       bar.setAttribute('aria-hidden', show ? 'false' : 'true');
       bar.inert = !show;   /* when hidden, keep its controls out of the tab order */
+      syncGravHint();
     };
     window.addEventListener('scroll', syncStickyBar, { passive: true });
     window.addEventListener('resize', syncStickyBar, { passive: true });
     window.addEventListener('load', syncStickyBar);
     syncStickyBar();
   }
+  /* the sticky line about the empty name plate: only once the buyer is configuring and has moved on
+     (left step 1, or scrolled past the buy box) – never on arrival; closed stays closed for the visit */
+  var gravHint = $('pdpGravHint'), gravHintOff = false;
+  try { gravHintOff = window.sessionStorage.getItem('pdpGravHintOff') === '1'; } catch (e) {}
+  function syncGravHint() {
+    if (!gravHint || !bar || !cart) return;
+    var movedOn = reached > 0 || cart.getBoundingClientRect().bottom <= 0;
+    var show = bar.classList.contains('is-visible') && state.engaged && !state.gravurText && !gravHintOff && movedOn
+      && !state.gravurSkip && (!gravAlert || gravAlert.hidden);   /* answered, or the step-1 alert already says it */
+    if (gravHint.hidden === show) gravHint.hidden = !show;
+  }
+  var gravGo = $('pdpGravHintGo'); if (gravGo) gravGo.addEventListener('click', goToGravur);
+  var gravX = $('pdpGravHintX');
+  if (gravX) gravX.addEventListener('click', function () {
+    gravHintOff = true; if (gravHint) gravHint.hidden = true;
+    try { window.sessionStorage.setItem('pdpGravHintOff', '1'); } catch (e) {}
+  });
+  syncGravHint();
 
   /* Mobile: while a config text field is focused the on-screen keyboard makes iOS
      reposition the fixed sticky purchase bar over the content – hide it until blur. */
