@@ -1784,19 +1784,19 @@ var MZSwipe = (function () {
 
   /* The cart check – the first "In den Warenkorb" (buy box, sticky bar or sheet) with an empty name
      plate doesn't add yet: step 1 opens under the step-dock and the kit's Achtung alert asks there,
-     in the info note's place. It answers itself – type a name and it turns into the go-ahead (Erfolg),
+     in the info note's place. It answers itself – type into any field and it turns into the go-ahead (Erfolg),
      with the cart one click away; or "Ohne Gravur in den Warenkorb" adds as is. Asked once per visit:
      a second press is the answer, so nobody is held at the cart. Focus goes to the alert (read out,
      no phone keyboard over it); it closes with step 1 or on the add. */
   var gravAlert = $('bGravAlert'), gravAlertKey = '';
   var GRAV_ALERT = {   /* [title, why, cart action] – amber keeps the full alert; success is the kit's compact one-liner */
     none: ['Ihre Schilder bleiben leer', 'Ohne Gravurtext liefern wir sie blank. Die Gravur ist kostenfrei\u00a0– tragen Sie Ihren Namen unten ein.', 'Ohne Gravur in den Warenkorb'],
-    part: ['Ihr Namensschild bleibt leer', 'Straße und Hausnummer werden graviert, das Namensschild liefern wir blank. Die Gravur ist kostenfrei.', 'Ohne Namen in den Warenkorb'],
     ok:   ['Ihre Gravur ist eingetragen.', '', 'Jetzt in den Warenkorb']
   };
   function gravNote() { return gravAlert ? gravAlert.parentNode.querySelector('.cfg-note') : null; }
+  function gravurAny() { return !!(state.gravurText || state.gravurStreet || state.gravurNr); }   /* any engraving field counts as an engraving */
   function askGravur() {
-    if (state.gravurText || state.gravurSkip || !gravAlert) return false;
+    if (gravurAny() || state.gravurSkip || !gravAlert) return false;
     if (state.gravurAsked) { state.gravurSkip = true; return false; }   /* asked once – the second press is the answer */
     state.gravurAsked = true;
     engage();   /* the hero shows the plates as they would ship – blank – while we ask */
@@ -1814,7 +1814,7 @@ var MZSwipe = (function () {
   function syncGravAlert() {
     if (!gravAlert || gravAlert.hidden) return;
     if (!(items[0] && items[0].classList.contains('is-active'))) { hideGravAlert(); return; }
-    var key = state.gravurText ? 'ok' : (state.gravurStreet || state.gravurNr) ? 'part' : 'none';
+    var key = gravurAny() ? 'ok' : 'none';
     if (key === gravAlertKey) return;   /* one change per state, not per keystroke (it is a live region) */
     var ok = key === 'ok', h0 = gravAlert.offsetHeight;
     var swap = !!gravAlertKey && (gravAlertKey === 'ok') !== ok;   /* amber <-> success: the layout changes */
@@ -1842,7 +1842,7 @@ var MZSwipe = (function () {
   }
   var gravAlertGo = $('bGravAlertGo');
   if (gravAlertGo) gravAlertGo.addEventListener('click', function () {
-    if (!state.gravurText) state.gravurSkip = true;
+    if (!gravurAny()) state.gravurSkip = true;
     var head = items[0] && items[0].querySelector('.stepr__head');
     addToCart();
     if (head) head.focus({ preventScroll: true });   /* the button is gone with the alert – focus stays in step 1 */
@@ -2067,7 +2067,7 @@ var MZSwipe = (function () {
   function syncGravHint() {
     if (!gravHint || !bar || !cart) return;
     var movedOn = reached > 0 || cart.getBoundingClientRect().bottom <= 0;
-    var show = bar.classList.contains('is-visible') && state.engaged && !state.gravurText && !gravHintOff && movedOn
+    var show = bar.classList.contains('is-visible') && state.engaged && !gravurAny() && !gravHintOff && movedOn
       && !state.gravurSkip && (!gravAlert || gravAlert.hidden);   /* answered, or the step-1 alert already says it */
     if (gravHint.hidden === show) gravHint.hidden = !show;
   }
