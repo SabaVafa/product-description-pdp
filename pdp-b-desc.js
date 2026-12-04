@@ -1789,10 +1789,10 @@ var MZSwipe = (function () {
      a second press is the answer, so nobody is held at the cart. Focus goes to the alert (read out,
      no phone keyboard over it); it closes with step 1 or on the add. */
   var gravAlert = $('bGravAlert'), gravAlertKey = '';
-  var GRAV_ALERT = {
+  var GRAV_ALERT = {   /* [title, why, cart action] – amber keeps the full alert; success is the kit's compact one-liner */
     none: ['Ihre Schilder bleiben leer', 'Ohne Gravurtext liefern wir sie blank. Die Gravur ist kostenfrei\u00a0– tragen Sie Ihren Namen unten ein.', 'Ohne Gravur in den Warenkorb'],
     part: ['Ihr Namensschild bleibt leer', 'Straße und Hausnummer werden graviert, das Namensschild liefern wir blank. Die Gravur ist kostenfrei.', 'Ohne Namen in den Warenkorb'],
-    ok:   ['Ihre Gravur ist eingetragen', 'Wir gravieren sie kostenfrei per Laser in Edelstahl.', 'Jetzt in den Warenkorb']
+    ok:   ['Ihre Gravur ist eingetragen.', '', 'Jetzt in den Warenkorb']
   };
   function gravNote() { return gravAlert ? gravAlert.parentNode.querySelector('.cfg-note') : null; }
   function askGravur() {
@@ -1816,10 +1816,24 @@ var MZSwipe = (function () {
     if (!(items[0] && items[0].classList.contains('is-active'))) { hideGravAlert(); return; }
     var key = state.gravurText ? 'ok' : (state.gravurStreet || state.gravurNr) ? 'part' : 'none';
     if (key === gravAlertKey) return;   /* one change per state, not per keystroke (it is a live region) */
-    if (gravAlertKey) gravAlert.style.minHeight = gravAlert.offsetHeight + 'px';   /* a shorter message never pulls the fields up while typing */
+    var ok = key === 'ok', h0 = gravAlert.offsetHeight;
+    var swap = !!gravAlertKey && (gravAlertKey === 'ok') !== ok;   /* amber <-> success: the layout changes */
+    /* between the two amber texts a shorter message never pulls the fields up while typing; the swap to the
+       one-line success (and back) takes the box's real height, eased so the fields glide instead of jump */
+    gravAlert.style.minHeight = gravAlertKey && !swap ? h0 + 'px' : '';
     gravAlertKey = key;
-    gravAlert.classList.toggle('alert-warning', key !== 'ok'); gravAlert.classList.toggle('alert-success', key === 'ok');
+    var tp = $('bGravAlertTP'), xp = $('bGravAlertXP'), go = $('bGravAlertGo');
+    gravAlert.classList.toggle('alert-warning', !ok); gravAlert.classList.toggle('alert-success', ok);
+    gravAlert.classList.toggle('alert--compact', ok);   /* success: one line – the message, then the cart action */
     setTxt('bGravAlertT', GRAV_ALERT[key][0]); setTxt('bGravAlertX', GRAV_ALERT[key][1]); setTxt('bGravAlertGo', GRAV_ALERT[key][2]);
+    if (xp) xp.hidden = ok;
+    if (go && tp && xp) (ok ? tp : xp).appendChild(go);
+    var h1 = gravAlert.offsetHeight;
+    if (swap && h1 !== h0 && gravAlert.animate && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      gravAlert.style.overflow = 'hidden';
+      gravAlert.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 260, easing: 'cubic-bezier(.2,.7,.2,1)' });
+      window.setTimeout(function () { gravAlert.style.overflow = ''; }, 300);   /* a timer, not onfinish: it also runs where frames are paused */
+    }
   }
   function hideGravAlert() {
     if (!gravAlert || gravAlert.hidden) return;
